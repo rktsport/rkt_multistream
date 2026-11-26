@@ -74,6 +74,20 @@ body.nopanel #panel { display: none; }
 .row button { padding: 1px 6px; font-size: 13px; background: transparent; border-color: var(--line2); }
 .row button.on { background: var(--accent); color: #111; }
 .row.wkt { background: rgba(255,59,74,.25); }
+#glist .g {
+  display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; align-items: center;
+  margin: 0 6px 4px; padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,.03);
+}
+#glist .t { font: 700 14px "Barlow Condensed", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#glist .s { color: var(--muted); font-size: 12px; }
+#glist .err { color: var(--wkt); }
+#glist a { color: var(--muted); text-decoration: none; }
+#glist button { padding: 1px 6px; font-size: 12px; background: transparent; }
+.gadd { display: flex; gap: 4px; margin: 4px 6px 0; }
+.gadd input { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 6px; font-size: 12px; }
+.gmsg { margin: 3px 12px 0; font-size: 12px; color: var(--muted); min-height: 1em; }
+.gmsg .bad { color: var(--wkt); }
+.row .gtag { color: var(--dim); }
 #panel .foot { margin-top: auto; padding: 10px 12px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
 #panel .foot label { display: block; margin: 3px 0; }
 #panel .foot kbd { background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; font-size: 11px; }
@@ -112,7 +126,12 @@ body.nolabels .tile .lab { display: none; }
 
 /* live scores tile */
 .tile.scores { background: rgba(8,10,16,.93); border: 1px solid var(--line); }
-.scores .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: clamp(11px, min(4.4cqh, 2.9cqw), 30px); padding: .4em .3em; }
+.scores .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: clamp(10px, min(calc(54cqh / var(--rows, 10.5)), 2.9cqw), 30px); padding: .4em .3em; }
+.scores .gh {
+  grid-column: 1 / -1; padding: .35em .5em 0; font: 800 .72em "Barlow Condensed", sans-serif; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scores .gh span { color: var(--muted); margin-left: .5em; }
 .scores .hd { font: 800 1em "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 .5em .3em; display: flex; justify-content: space-between; }
 /* one shared column grid for every line (subgrid), so teams, scores and overs line up down the tile:
    dot | team | score | overs | v | team | score | overs | note */
@@ -179,13 +198,20 @@ body.nolabels .tile .lab { display: none; }
   </header>
   <div id="banner"></div>
   <aside id="panel">
+    <h3>Grades</h3>
+    <div id="glist"></div>
+    <form id="gForm" class="gadd">
+      <input id="gIn" placeholder="Paste Play Cricket grade URL(s)" title="One or more play.cricket.com.au/grade/… links (or grade ids), separated by spaces or commas">
+      <button type="submit">Add</button>
+    </form>
+    <div class="gmsg"><span id="gMsg"></span> <a href="#" id="gReset" hidden>Back to the default grade</a></div>
     <h3>Streams <span id="rinfo"></span></h3>
     <div id="rows"></div>
     <div class="foot">
       <label><input type="checkbox" id="optFollow"> Sound follows the hero</label>
       <label><input type="checkbox" id="optLabels"> Show labels on tiles</label>
       <div style="margin-top:6px">Drag rows to reorder. ★ = hero, 🔊 = sound. Keys: <kbd>1</kbd>–<kbd>9</kbd> hero, <kbd>P</kbd> panel, <kbd>F</kbd> fullscreen.</div>
-      <div style="margin-top:6px">Other grade: add <code>?grade=&lt;id&gt;</code> to the URL.</div>
+      <div style="margin-top:6px">The address bar keeps the grade list (<code>?grade=…</code>), so you can bookmark or share a set of grades.</div>
     </div>
   </aside>
   <main id="stage"><div id="empty">Loading…</div></main>
@@ -196,20 +222,35 @@ body.nolabels .tile .lab { display: none; }
 /* ---------- config ---------- */
 const API = 'https://grassrootsapiproxy.cricket.com.au/';
 const DEFAULT_GRADE = '4c2a9a88-0155-411d-9d8f-8370eb0d1d4c';   // VPC Kookaburra Men's Premier Firsts
-const qs = new URLSearchParams(location.search);
-const GRADE = qs.get('grade') || DEFAULT_GRADE;
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const TZ = 'Australia/Melbourne';
-const LS = 'gw.state.v1:' + GRADE;
+const LS = 'gw.state.v2';
 const LIST_MS = 60e3, LIVE_MS = 25e3, STREAMS_MS = 5 * 60e3, WKT_MS = 10e3;
 const FINAL_RE = /COMPLETE|ABANDON|FORFEIT|CANCEL|WASH|NO.?RESULT|DRAWN|WALKOVER/i;
 const PRE_RE = /UPCOMING|SCHEDULED|POSTPONED|NOT.?STARTED/i;
 
 /* ---------- state ---------- */
+// S.grades: the grades on the wall (default VPC Firsts). S.date: 'auto' (each grade's current/next round) or a
+// YYYY-MM-DD match date (each grade's round on that date, and that day's streams).
 const S = Object.assign({ layout: 'side', hero: null, heroSize: 66, hidden: [], order: [], sound: null, follow: true,
-  labels: true, panel: true, round: 'auto', cam: {} }, (() => { try { return JSON.parse(localStorage.getItem(LS)) || {} } catch { return {} } })());
+  labels: true, panel: true, date: 'auto', cam: {}, grades: [DEFAULT_GRADE] }, (() => {
+  try { return JSON.parse(localStorage.getItem(LS) || localStorage.getItem('gw.state.v1:' + DEFAULT_GRADE)) || {} } catch { return {} }
+})());
+delete S.round;
+{ // ?grade=<id or URL>[,<id>…] wins over the saved list (and is kept)
+  const q = new URLSearchParams(location.search).get('grade');
+  const ids = q && [...new Set((q.match(UUID_RE) || []).map(s => s.toLowerCase()))];
+  if (ids && ids.length) S.grades = ids;
+  if (!Array.isArray(S.grades) || !S.grades.length) S.grades = [DEFAULT_GRADE];
+}
 const save = () => localStorage.setItem(LS, JSON.stringify(S));
+function syncUrl() {
+  const def = S.grades.length === 1 && S.grades[0] === DEFAULT_GRADE;
+  history.replaceState(null, '', location.pathname + (def ? '' : '?grade=' + S.grades.join(',')));
+}
 
-let allMatches = [], rounds = [], round = null, lastUpd = 0;
+const G = new Map();          // gradeId -> {id, name, rounds, round, err}
+let lastUpd = 0;
 const M = new Map();          // matchId -> {m, sc, streams, cands, working, pick, prevW, wAt, wText}
 const yt = new Map();         // videoId -> 'ok' | 'dead' | 'checking'   (oEmbed)
 const bad = new Set();        // videoIds the player rejected
@@ -247,36 +288,50 @@ async function api(p) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- rounds ---------- */
-function buildRounds() {
+function buildRounds(matches) {
   const by = new Map();
-  for (const m of allMatches) {
+  for (const m of matches) {
     if (!m.round || (m.teams || []).length < 2) continue;        // byes have one team
     let r = by.get(m.round.id);
     if (!r) by.set(m.round.id, r = { id: m.round.id, name: m.round.name, short: m.round.shortName, dates: new Set(), ms: [] });
     r.ms.push(m);
     for (const d of m.matchSchedule || []) r.dates.add(melbDate(d.startDateTime));
   }
-  rounds = [...by.values()].map(r => ({ ...r, dates: [...r.dates].sort() })).filter(r => r.dates.length)
+  return [...by.values()].map(r => ({ ...r, dates: [...r.dates].sort() })).filter(r => r.dates.length)
     .sort((a, b) => a.dates[0].localeCompare(b.dates[0]));
 }
-function autoRound() {
+function autoRound(rounds) {
   // the round being played today, else the one with the nearest upcoming day (day 2 of a two-day game counts)
   const t = today(); let best = null, bd = null;
   for (const r of rounds) { const d = r.dates.find(x => x >= t); if (d && (!bd || d < bd)) { bd = d; best = r } }
   return best || rounds[rounds.length - 1] || null;
 }
+const pickRound = g => S.date === 'auto' ? autoRound(g.rounds) : (g.rounds.find(r => r.dates.includes(S.date)) || null);
+const refDate = () => S.date === 'auto' ? today() : S.date;
 const fmtDay = d => new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+const grades = () => S.grades.map(id => G.get(id)).filter(Boolean);
 function renderRoundSelect() {
-  const sel = $('#round'), a = autoRound();
-  sel.innerHTML = `<option value="auto">Auto (${esc(a ? a.short : '–')})</option>` +
-    rounds.map(r => `<option value="${r.id}">${esc(r.short)} · ${r.dates.map(fmtDay).join(' & ')}</option>`).join('');
-  sel.value = rounds.some(r => r.id === S.round) ? S.round : 'auto';
+  // one entry per match date across all grades, labelled with each grade's round on that day
+  const sel = $('#round'), gs = grades().filter(g => g.rounds), multi = S.grades.length > 1;
+  const dates = new Map();
+  for (const g of gs) for (const r of g.rounds) for (const d of r.dates) {
+    if (!dates.has(d)) dates.set(d, []);
+    const rs = dates.get(d); if (!rs.includes(r.short)) rs.push(r.short);
+  }
+  const auto = gs.map(g => g.round && g.round.short).filter(Boolean);
+  sel.innerHTML = `<option value="auto">Auto${auto.length ? ` (${esc([...new Set(auto)].join(' / '))})` : ''}</option>` +
+    [...dates.keys()].sort().map(d => `<option value="${d}">${fmtDay(d)} · ${esc(dates.get(d).join(' / '))}</option>`).join('');
+  sel.value = dates.has(S.date) ? S.date : 'auto';
+  sel.title = multi ? 'Match day (each grade shows its round on that day)' : 'Round';
 }
-function roundMatches() {
-  if (!round) return [];
-  const st = m => (m.matchSchedule || []).map(s => s.startDateTime).sort()[0] || '';
-  return round.ms.slice().sort((a, b) => st(a).localeCompare(st(b)) || short(a.teams[0].displayName).localeCompare(short(b.teams[0].displayName)));
+const startOf = m => (m.matchSchedule || []).map(s => s.startDateTime).sort()[0] || '';
+function groups() {
+  // [{g, ms}] for each grade in the user's order, matches in start-time order
+  return grades().filter(g => g.round).map(g => ({
+    g, ms: g.round.ms.slice().sort((a, b) => startOf(a).localeCompare(startOf(b)) || short(a.teams[0].displayName).localeCompare(short(b.teams[0].displayName))),
+  }));
 }
+const roundMatches = () => groups().flatMap(x => x.ms);
 
 /* ---------- streams ---------- */
 function vidOf(u) {
@@ -284,8 +339,8 @@ function vidOf(u) {
   return m ? m[1] : null;
 }
 function dayNum(m) {
-  // the match day being played today; else the next day to come; else the last day played
-  const t = today();
+  // the match day being played today (or on the chosen date); else the next day to come; else the last day played
+  const t = refDate();
   const sch = (m.matchSchedule || []).map(s => ({ n: s.matchDay, d: melbDate(s.startDateTime) })).sort((a, b) => a.d.localeCompare(b.d));
   if (!sch.length) return 1;
   return (sch.find(s => s.d === t) || sch.find(s => s.d > t) || sch[sch.length - 1]).n;
@@ -332,20 +387,32 @@ function matchEntry(m) {
 }
 const status = x => (x.sc && x.sc.status) || x.m.status;
 
-async function pollList() {
+async function loadGrade(id) {
+  // name once, then the match list (every LIST_MS). Returns true when the round changed.
+  let g = G.get(id);
+  if (!g) G.set(id, g = { id, name: '', rounds: null, round: null, err: '' });
   try {
-    const d = await api(`scores/grades/${GRADE}/matches`);
-    allMatches = (d && d.matches) || [];
-    buildRounds();
-    const prev = round && round.id;
-    round = rounds.find(r => r.id === S.round) || autoRound();
-    for (const m of roundMatches()) matchEntry(m);
-    renderRoundSelect();
-    if (round && round.id !== prev) { await refreshStreams(true); }
-    lastUpd = Date.now();
-    setMsg('');
-  } catch (e) { setMsg('Match list failed: ' + e.message); }
+    if (!g.name) { const info = await api(`fixturesladders/grades/${id}`); g.name = (info && info.name) || id; g.org = info && info.owningOrganisation && info.owningOrganisation.shortName; }
+    const d = await api(`scores/grades/${id}/matches`);
+    g.rounds = buildRounds((d && d.matches) || []);
+    g.err = '';
+  } catch (e) { g.err = e.message; if (!g.rounds) return false; }
+  const prev = g.round && g.round.id;
+  g.round = pickRound(g);
+  if (g.round) for (const m of g.round.ms) matchEntry(m);
+  return !!g.round && g.round.id !== prev;
+}
+function rePick() { for (const g of grades()) if (g.rounds) { g.round = pickRound(g); if (g.round) for (const m of g.round.ms) matchEntry(m); } }
+
+async function pollList() {
+  let changed = false;
+  for (const id of S.grades.slice()) changed = (await loadGrade(id)) || changed;
+  const errs = grades().filter(g => g.err);
+  setMsg(errs.length ? errs.map(g => `${g.name || g.id}: ${g.err}`).join(' · ') : '');
+  renderRoundSelect();
+  lastUpd = Date.now();
   render();
+  if (changed) await refreshStreams(true);
 }
 
 async function fetchMatch(x, withCard) {
@@ -579,7 +646,13 @@ function render() {
   }
   applySound();
   renderPanel(ids, hero);
-  $('#title').innerHTML = esc(gradeName) + (round ? `<small>${esc(round.name)}</small>` : '');
+  const gs = grades();
+  $('#title').innerHTML = gs.length === 1
+    ? esc(gs[0].name || 'Grade Stream Wall') + (gs[0].round ? `<small>${esc(gs[0].round.name)}</small>` : '')
+    : `${gs.length} grades<small>${esc(S.date === 'auto' ? 'current rounds' : fmtDay(S.date))}</small>`;
+  $('#title').title = gs.map(g => g.name).join('\n');
+  document.title = (gs.length === 1 ? gs[0].name || 'Grade' : gs.length + ' grades') + ' · Stream Wall';
+  renderGrades();
   document.querySelectorAll('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.l === S.layout));
   $('#sizeGrp').style.display = ['grid', 'solo'].includes(S.layout) ? 'none' : '';
   $('#heroSize').value = S.heroSize;
@@ -587,21 +660,37 @@ function render() {
   document.body.classList.toggle('nolabels', !S.labels);
   $('#optFollow').checked = S.follow; $('#optLabels').checked = S.labels;
   $('#upd').textContent = lastUpd ? 'Updated ' + new Date(lastUpd).toLocaleTimeString('en-AU', { timeZone: TZ }) : '';
-  if (!ids.length) $('#empty').textContent = round ? 'Nothing to show: every stream and the scores tile is hidden.' : 'Loading…';
+  if (!ids.length) $('#empty').textContent = gs.some(g => g.rounds) ? 'Nothing to show: every stream and the scores tile is hidden.' : 'Loading…';
   save();
 }
 
 function renderScores(t, hero) {
-  t.el.querySelector('.rn').textContent = round ? round.short : '';
+  const gr = groups(), multi = S.grades.length > 1;
+  t.el.querySelector('.rn').textContent = multi ? (S.date === 'auto' ? '' : fmtDay(S.date)) : (gr[0] ? gr[0].g.round.short : '');
   t.el.querySelector('[data-a=hero]').classList.toggle('on', hero === 'scores');
-  t.el.querySelector('.list').innerHTML = roundMatches().map(m => {
+  // size the text to the number of lines (grade headings count a bit less than a line)
+  const n = gr.reduce((a, x) => a + x.ms.length, 0) + (multi ? gr.length * .8 : 0) + 1.5;
+  t.el.querySelector('.wrap').style.setProperty('--rows', Math.max(n, 6));
+  t.el.querySelector('.list').innerHTML = gr.map(({ g, ms }) => (multi
+    ? `<div class="gh">${esc(g.name)} <span>${esc(g.round.short)}</span></div>` : '') + ms.map(m => {
     const x = M.get(m.id), si = scoreInfo(x), [a, b] = si.teams;
     const cls = ['sl', si.ph, wktOn(x) ? 'wkt' : '', m.id === hero ? 'hero' : ''].join(' ');
     const team = t => `<span class="tm ${t.bat ? 'bat' : ''}">${esc(t.ab)}</span><span class="sc ${t.bat ? 'bat' : ''}">${esc(t.txt)}</span>` +
       `<span class="ov">${t.ov !== '' && t.ov != null ? '(' + esc(t.ov) + ')' : ''}</span>`;
     return `<div class="${cls}" data-id="${m.id}" title="${esc(a.name)} v ${esc(b.name)}">` +
       `<span class="dot ${si.ph}"></span>${team(a)}<span class="v">v</span>${team(b)}<span class="note">${esc(noteOf(x, si))}</span></div>`;
+  }).join('')).join('');
+}
+
+function renderGrades() {
+  $('#glist').innerHTML = S.grades.map(id => {
+    const g = G.get(id) || {};
+    return `<div class="g" data-id="${id}"><div class="txt"><div class="t" title="${esc(g.name || id)}">${esc(g.name || 'Loading…')}</div>` +
+      `<div class="s">${g.err ? `<span class="err">${esc(g.err)}</span>` : g.round ? `${esc(g.round.name)} · ${g.round.ms.length} matches` : g.rounds ? 'No round on this date' : ''}</div></div>` +
+      `<a href="https://play.cricket.com.au/grade/${id}?tab=matches" target="_blank" rel="noopener" title="Open on Play Cricket">↗</a>` +
+      `<button class="rm" title="Remove this grade" ${S.grades.length > 1 ? '' : 'disabled'}>✕</button></div>`;
   }).join('');
+  $('#gReset').hidden = S.grades.length === 1 && S.grades[0] === DEFAULT_GRADE;
 }
 
 function streamInfo(x) {
@@ -619,7 +708,10 @@ function streamInfo(x) {
 
 function renderPanel(ids, hero) {
   if (document.activeElement && document.activeElement.matches('#rows select')) return;  // don't close an open dropdown
-  $('#rinfo').textContent = round ? '· ' + round.dates.map(fmtDay).join(' & ') : '';
+  const gr = groups(), multi = S.grades.length > 1, gOf = new Map();
+  for (const { g, ms } of gr) for (const m of ms) gOf.set(m.id, g);
+  const ds = [...new Set(gr.flatMap(x => x.g.round.dates))].sort();
+  $('#rinfo').textContent = ds.length ? '· ' + ds.map(fmtDay).join(' & ') : '';
   const all = orderIds(['scores', ...roundMatches().map(m => m.id)]);
   $('#rows').innerHTML = all.map(id => {
     const vis = !S.hidden.includes(id);
@@ -630,7 +722,7 @@ function renderPanel(ids, hero) {
     const st = si.ph === 'live' ? '<span class="dot live"></span> ' : '';
     return `<div class="row ${vis ? '' : 'off'} ${has ? '' : 'nostream'} ${wktOn(x) ? 'wkt' : ''}" draggable="true" data-id="${id}"><span class="grip">⋮⋮</span>
       <input type="checkbox" class="vis" ${vis ? 'checked' : ''} ${has ? '' : 'disabled'} title="Show on the wall">
-      <div class="txt"><div class="t">${st}${esc(si.teams[0].name)} v ${esc(si.teams[1].name)}</div><div class="s">${x.pending && !has ? 'Checking streams…' : streamInfo(x)}</div></div>
+      <div class="txt"><div class="t">${st}${esc(si.teams[0].name)} v ${esc(si.teams[1].name)}</div>${multi && gOf.get(id) ? `<div class="s gtag">${esc(gOf.get(id).name)}</div>` : ''}<div class="s">${x.pending && !has ? 'Checking streams…' : streamInfo(x)}</div></div>
       <button class="hero ${hero === id ? 'on' : ''}" ${on ? '' : 'disabled'} title="Make hero">★</button>
       <button class="snd ${S.sound === id ? 'on' : ''}" ${on ? '' : 'disabled'} title="Sound on this one">🔊</button></div>`;
   }).join('');
@@ -645,7 +737,6 @@ function cycleCam(id) {
   const i = x.working.findIndex(c => c.vid === x.pick);
   S.cam[id] = x.working[(i + 1) % x.working.length].vid; render();
 }
-let gradeName = 'Grade Stream Wall';
 function setMsg(s) { const b = $('#banner'); if (s) { b.textContent = s; b.style.display = 'block'; clearTimeout(setMsg.t); setMsg.t = setTimeout(() => setMsg(''), 12e3); } else if (!fileWarn) b.style.display = 'none'; }
 const fileWarn = location.protocol === 'file:';
 
@@ -710,9 +801,42 @@ $('#bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen
 $('#optFollow').onchange = e => { S.follow = e.target.checked; render(); };
 $('#optLabels').onchange = e => { S.labels = e.target.checked; render(); };
 $('#round').onchange = async e => {
-  S.round = e.target.value; round = rounds.find(r => r.id === S.round) || autoRound();
-  for (const m of roundMatches()) matchEntry(m);
+  S.date = e.target.value; rePick(); renderRoundSelect();
   render(); await refreshStreams(true);
+};
+
+/* ---------- grades: add / remove ---------- */
+function gMsg(text, badMsg) { const m = $('#gMsg'); m.textContent = text; m.className = badMsg ? 'bad' : ''; }
+$('#gForm').onsubmit = async e => {
+  e.preventDefault();
+  const ids = [...new Set(($('#gIn').value.match(UUID_RE) || []).map(s => s.toLowerCase()))];
+  if (!ids.length) return gMsg('No grade id found. Paste a link like play.cricket.com.au/grade/<id>', true);
+  const add = ids.filter(id => !S.grades.includes(id));
+  if (!add.length) return gMsg('Already on the wall.');
+  gMsg('Loading…');
+  const ok = [], failed = [];
+  for (const id of add) {
+    try { const info = await api(`fixturesladders/grades/${id}`); if (!info || !info.name) throw 0; ok.push(id); G.set(id, { id, name: info.name, rounds: null, round: null, err: '' }); }
+    catch { failed.push(id); }
+  }
+  S.grades.push(...ok); syncUrl(); $('#gIn').value = '';
+  gMsg(failed.length ? `Couldn't find ${failed.length} grade${failed.length > 1 ? 's' : ''} (check the link).` : `Added ${ok.length} grade${ok.length > 1 ? 's' : ''}.`, failed.length > 0);
+  render();
+  for (const id of ok) await loadGrade(id);
+  renderRoundSelect(); render(); await refreshStreams(true);
+};
+$('#glist').addEventListener('click', e => {
+  const b = e.target.closest('button.rm'); if (!b) return;
+  const id = b.closest('.g').dataset.id;
+  if (S.grades.length < 2) return;
+  S.grades = S.grades.filter(x => x !== id); G.delete(id); syncUrl(); gMsg('');
+  renderRoundSelect(); render();
+});
+$('#gReset').onclick = async e => {
+  e.preventDefault();
+  S.grades = [DEFAULT_GRADE]; syncUrl(); gMsg('');
+  for (const id of [...G.keys()]) if (id !== DEFAULT_GRADE) G.delete(id);
+  render(); await loadGrade(DEFAULT_GRADE); renderRoundSelect(); render(); await refreshStreams(true);
 };
 document.addEventListener('keydown', e => {
   if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -747,8 +871,8 @@ window.onYouTubeIframeAPIReady = () => { ytReady = true; render(); };
   if (fileWarn) { const b = $('#banner'); b.textContent = 'YouTube won\'t play from a file opened off disk. Start it with "Start Grade Wall.bat" (or open it from GitHub Pages).'; b.style.display = 'block'; }
   const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
   hint();
-  api(`fixturesladders/grades/${GRADE}`).then(g => { if (g && g.name) { gradeName = g.name; document.title = g.name + ' · Stream Wall'; render(); } }).catch(() => { });
-  pollList().then(() => refreshStreams(true));
+  syncUrl();
+  pollList();   // first load counts as a round change, so it also fetches streams
   setInterval(pollList, LIST_MS);
   setInterval(pollLive, LIVE_MS);
   setInterval(() => refreshStreams(false), STREAMS_MS);
