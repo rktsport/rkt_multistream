@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grade Stream Wall</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Grade Stream Wall: every YouTube stream of one Play Cricket grade on one screen, plus a live-scores tile.
+   Look follows RKT TV (dark backdrop, glows, faint 135deg pinstripes, Barlow Condensed / Barlow). */
+:root {
+  --bg: #06070c; --panel: rgba(12,15,22,.94); --panel2: #151a25; --line: #242b38; --line2: #333c4c;
+  --text: #e9edf3; --muted: #9aa4b2; --dim: #66717f;
+  --accent: #ffc83d; --live: #2fd36b; --wkt: #ff3b4a; --gap: 6px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  color: var(--text); font: 14px/1.35 "Barlow", system-ui, sans-serif;
+  background:
+    radial-gradient(70vmax 60vmax at 0% 0%, rgba(30,70,140,.28), transparent 60%),
+    radial-gradient(70vmax 60vmax at 100% 100%, rgba(120,40,110,.22), transparent 60%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,.018) 0 2px, transparent 2px 9px),
+    var(--bg);
+}
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.on { background: var(--accent); color: #111; border-color: var(--accent); }
+select { background: var(--panel2); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 6px; }
+a { color: var(--accent); }
+
+/* explicit placement: with the panel hidden, auto-placement used to drop the stage into the empty panel column */
+#app { display: grid; grid-template-columns: auto minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr); height: 100%; }
+#panel { grid-column: 1; grid-row: 3; }
+#stage { grid-column: 2; grid-row: 3; }
+body.nopanel #stage { grid-column: 1 / 3; }
+header {
+  grid-column: 1 / 3; grid-row: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 5px 10px; background: rgba(8,10,16,.88); border-bottom: 1px solid var(--line);
+}
+header h1 { font: 800 19px "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .5px; margin: 0 6px 0 0; white-space: nowrap; }
+header h1 small { color: var(--muted); font-weight: 600; margin-left: 6px; }
+header .grp { display: flex; gap: 3px; align-items: center; }
+header .lbl { color: var(--muted); font: 600 12px "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+header .sp { flex: 1; }
+#upd { color: var(--dim); font-size: 12px; white-space: nowrap; }
+#soundHint { color: var(--accent); font-size: 12px; }
+#banner { grid-column: 1 / 3; grid-row: 2;background: #5a1a20; color: #fff; padding: 6px 12px; display: none; }
+
+#panel {
+  width: 300px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+  display: flex; flex-direction: column;
+}
+body.nopanel #panel { display: none; }
+#panel h3 { font: 700 13px "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 10px 12px 6px; }
+.row {
+  display: grid; grid-template-columns: 14px 18px minmax(0,1fr) auto auto; gap: 6px; align-items: center;
+  padding: 6px 8px 6px 6px; margin: 0 6px 4px; border-radius: 6px; background: rgba(255,255,255,.03); border: 1px solid transparent;
+}
+.row.drop-before { border-top-color: var(--accent); }
+.row.drop-after { border-bottom-color: var(--accent); }
+.row.off .t { color: var(--dim); }
+.row.nostream { opacity: .55; }
+.row .grip { cursor: grab; color: var(--dim); font-size: 12px; user-select: none; }
+.row .t { font: 700 15px "Barlow Condensed", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s a { color: var(--muted); text-decoration: none; }
+.row .s a.ok { color: var(--live); }
+.row .s a.dead { color: var(--wkt); text-decoration: line-through; }
+.row .s select { font-size: 11px; padding: 0 2px; margin-left: 4px; }
+.row button { padding: 1px 6px; font-size: 13px; background: transparent; border-color: var(--line2); }
+.row button.on { background: var(--accent); color: #111; }
+.row.wkt { background: rgba(255,59,74,.25); }
+#panel .foot { margin-top: auto; padding: 10px 12px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+#panel .foot label { display: block; margin: 3px 0; }
+#panel .foot kbd { background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+
+#stage { position: relative; display: grid; gap: var(--gap); padding: var(--gap); min-width: 0; min-height: 0; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font: 600 20px "Barlow Condensed", sans-serif; text-align: center; padding: 20px; }
+#empty[hidden] { display: none; }
+.tile { position: relative; min-width: 0; min-height: 0; background: #000; border-radius: 6px; overflow: hidden; container-type: size; }
+.tile .yt, .tile .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.tile .lab {
+  position: absolute; left: 6px; top: 6px; z-index: 4; pointer-events: none; max-width: calc(100% - 12px);
+  display: flex; gap: .5em; align-items: center; padding: .15em .55em; border-radius: 4px;
+  background: rgba(0,0,0,.62); font: 700 clamp(11px, 3.1cqw, 20px) "Barlow Condensed", sans-serif; white-space: nowrap; overflow: hidden;
+}
+.tile .lab .ttl { overflow: hidden; text-overflow: ellipsis; }
+.tile .lab .bat { color: var(--accent); }
+.tile .lab .ab { display: none; }
+@container (max-width: 520px) { .tile .lab .full { display: none; } .tile .lab .ab { display: inline; } }
+body.nolabels .tile .lab { display: none; }
+.tile .tb { position: absolute; right: 6px; top: 6px; z-index: 5; display: none; gap: 3px; }
+.tile:hover .tb { display: flex; }
+.tile .tb button { background: rgba(0,0,0,.7); border-color: rgba(255,255,255,.25); padding: 2px 7px; font-size: 13px; }
+.tile .tb button.on { background: var(--accent); color: #111; }
+.tile::after { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: 6px; border: 3px solid transparent; transition: border-color .3s; }
+.tile.wkt::after { border-color: var(--wkt); animation: wpulse 1s ease-in-out 4; }
+.tile .wb {
+  display: none; position: absolute; left: 6px; bottom: 44px; z-index: 4; pointer-events: none; max-width: calc(100% - 12px);
+  background: var(--wkt); color: #fff; padding: .15em .6em; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 800 clamp(12px, 3.4cqw, 24px) "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .5px;
+}
+.tile.wkt .wb { display: block; }
+@keyframes wpulse { 50% { border-color: rgba(255,59,74,.25); } }
+.dot { display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.live { background: var(--live); box-shadow: 0 0 .5em var(--live); }
+.dot.final { background: #3a4250; }
+
+/* live scores tile */
+.tile.scores { background: rgba(8,10,16,.93); border: 1px solid var(--line); }
+.scores .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: clamp(11px, min(4.4cqh, 2.9cqw), 30px); padding: .4em .3em; }
+.scores .hd { font: 800 1em "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 .5em .3em; display: flex; justify-content: space-between; }
+/* one shared column grid for every line (subgrid), so teams, scores and overs line up down the tile:
+   dot | team | score | overs | v | team | score | overs | note */
+.scores .list {
+  flex: 1; min-height: 0; display: grid; align-content: space-evenly; column-gap: .55em;
+  grid-template-columns: .9em auto auto auto 1em auto auto auto minmax(0,1fr);
+}
+.sl {
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline;
+  padding: .18em .5em; border-radius: .3em; white-space: nowrap; cursor: pointer; font: 600 1em "Barlow Condensed", sans-serif;
+}
+.sl:hover { background: rgba(255,255,255,.05); }
+.sl > span { overflow: hidden; text-overflow: ellipsis; }
+.sl .dot { align-self: center; margin-right: .35em; }
+.sl .tm { font-weight: 800; letter-spacing: .04em; }
+.sl .sc { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.sl .ov { color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
+.sl .v { color: var(--dim); text-align: center; font-size: .8em; }
+.sl .bat { color: var(--accent); }
+.sl .note { color: var(--muted); font-weight: 500; font-size: .85em; padding-left: .4em; }
+.sl.final { color: #b8c0cc; }
+.sl.hero { box-shadow: inset .2em 0 0 var(--accent); }
+.sl.wkt { background: rgba(255,59,74,.32); animation: lpulse 1s ease-in-out 4; }
+.sl.wkt .note { color: #fff; font-weight: 800; }
+@keyframes lpulse { 50% { background: rgba(255,59,74,.12); } }
+@container (max-width: 360px) {
+  .sl .note { display: none; }
+  .sl.wkt .note { display: block; grid-column: 2 / -1; padding-left: 0; }
+}
+
+/* video controls: -5 s, +5 s, back to live */
+.tile .vc {
+  position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 5; display: none; gap: 4px;
+}
+.tile:hover .vc { display: flex; }
+.tile .vc button {
+  background: rgba(0,0,0,.72); border-color: rgba(255,255,255,.25); padding: 3px 10px;
+  font: 700 clamp(11px, 2.6cqw, 15px) "Barlow Condensed", sans-serif; letter-spacing: .03em;
+}
+.tile .vc button.live { color: var(--muted); }
+.tile .vc button.live.at { color: #fff; background: rgba(204,0,0,.85); border-color: #f33; }
+.tile .vc button[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="bPanel" title="Show/hide the stream list (P)">☰</button>
+    <h1 id="title">Grade Stream Wall</h1>
+    <select id="round" title="Round"></select>
+    <span class="grp" id="layouts">
+      <span class="lbl">Layout</span>
+      <button data-l="side" title="Hero with the rest beside it">Hero + side</button>
+      <button data-l="bottom" title="Hero with the rest underneath">Hero + bottom</button>
+      <button data-l="L" title="Hero with the rest wrapped around two sides">Hero + L</button>
+      <button data-l="grid" title="Equal tiles">Grid</button>
+      <button data-l="solo" title="Hero only">Hero only</button>
+    </span>
+    <span class="grp" id="sizeGrp"><span class="lbl">Hero</span><input type="range" id="heroSize" min="40" max="85" step="1"></span>
+    <span class="sp"></span>
+    <span id="soundHint">🔇 Click anywhere to allow sound</span>
+    <span id="upd"></span>
+    <button id="bFull" title="Fullscreen (F)">⛶</button>
+  </header>
+  <div id="banner"></div>
+  <aside id="panel">
+    <h3>Streams <span id="rinfo"></span></h3>
+    <div id="rows"></div>
+    <div class="foot">
+      <label><input type="checkbox" id="optFollow"> Sound follows the hero</label>
+      <label><input type="checkbox" id="optLabels"> Show labels on tiles</label>
+      <div style="margin-top:6px">Drag rows to reorder. ★ = hero, 🔊 = sound. Keys: <kbd>1</kbd>–<kbd>9</kbd> hero, <kbd>P</kbd> panel, <kbd>F</kbd> fullscreen.</div>
+      <div style="margin-top:6px">Other grade: add <code>?grade=&lt;id&gt;</code> to the URL.</div>
+    </div>
+  </aside>
+  <main id="stage"><div id="empty">Loading…</div></main>
+</div>
+
+<script>
+'use strict';
+/* ---------- config ---------- */
+const API = 'https://grassrootsapiproxy.cricket.com.au/';
+const DEFAULT_GRADE = '4c2a9a88-0155-411d-9d8f-8370eb0d1d4c';   // VPC Kookaburra Men's Premier Firsts
+const qs = new URLSearchParams(location.search);
+const GRADE = qs.get('grade') || DEFAULT_GRADE;
+const TZ = 'Australia/Melbourne';
+const LS = 'gw.state.v1:' + GRADE;
+const LIST_MS = 60e3, LIVE_MS = 25e3, STREAMS_MS = 5 * 60e3, WKT_MS = 10e3;
+const FINAL_RE = /COMPLETE|ABANDON|FORFEIT|CANCEL|WASH|NO.?RESULT|DRAWN|WALKOVER/i;
+const PRE_RE = /UPCOMING|SCHEDULED|POSTPONED|NOT.?STARTED/i;
+
+/* ---------- state ---------- */
+const S = Object.assign({ layout: 'side', hero: null, heroSize: 66, hidden: [], order: [], sound: null, follow: true,
+  labels: true, panel: true, round: 'auto', cam: {} }, (() => { try { return JSON.parse(localStorage.getItem(LS)) || {} } catch { return {} } })());
+const save = () => localStorage.setItem(LS, JSON.stringify(S));
+
+let allMatches = [], rounds = [], round = null, lastUpd = 0;
+const M = new Map();          // matchId -> {m, sc, streams, cands, working, pick, prevW, wAt, wText}
+const yt = new Map();         // videoId -> 'ok' | 'dead' | 'checking'   (oEmbed)
+const bad = new Set();        // videoIds the player rejected
+const tiles = new Map();      // id -> {el, player, vid, ready}
+let ytReady = false;
+
+const $ = s => document.querySelector(s);
+const stage = $('#stage');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const melbDate = d => new Date(d).toLocaleDateString('en-CA', { timeZone: TZ });
+const today = () => melbDate(Date.now());
+const phase = st => !st || PRE_RE.test(st) ? 'pre' : FINAL_RE.test(st) ? 'final' : 'live';
+const short = n => String(n || '').replace(/\s+\d+(st|nd|rd|th)\s+XI$/i, '').replace(/\s+(1st|2nd|3rd|4th)s?$/i, '');
+// 3-letter team codes. Play Cricket's club shortName is "<initials>CC" (Richmond and Ringwood are both RCC), so make
+// our own: one word -> first 3 letters (CAR), two words -> initial + 2 letters (FDO, MUN), three+ -> initials (CSM).
+// Add overrides here, keyed by the name without "1st XI", e.g. 'Fitzroy Doncaster': 'FD'.
+const ABBR = {};
+function abbr(name) {
+  const n = short(name);
+  if (ABBR[n]) return ABBR[n];
+  const w = n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean);
+  if (!w.length) return '';
+  if (w.length === 1) return w[0].slice(0, 3).toUpperCase();
+  if (/^st\.?$/i.test(w[0])) return ('ST' + w[1][0]).toUpperCase();
+  if (w.length === 2) return (w[0][0] + w[1].slice(0, 2)).toUpperCase();
+  return w.slice(0, 3).map(x => x[0]).join('').toUpperCase();
+}
+
+async function api(p) {
+  const r = await fetch(API + p + (p.includes('?') ? '&' : '?') + 'jsconfig=eccn%3Atrue', { headers: { Accept: 'application/json' } });
+  if (r.status === 204) return null;
+  if (!r.ok) throw new Error(r.status + ' ' + p);
+  return r.json();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- rounds ---------- */
+function buildRounds() {
+  const by = new Map();
+  for (const m of allMatches) {
+    if (!m.round || (m.teams || []).length < 2) continue;        // byes have one team
+    let r = by.get(m.round.id);
+    if (!r) by.set(m.round.id, r = { id: m.round.id, name: m.round.name, short: m.round.shortName, dates: new Set(), ms: [] });
+    r.ms.push(m);
+    for (const d of m.matchSchedule || []) r.dates.add(melbDate(d.startDateTime));
+  }
+  rounds = [...by.values()].map(r => ({ ...r, dates: [...r.dates].sort() })).filter(r => r.dates.length)
+    .sort((a, b) => a.dates[0].localeCompare(b.dates[0]));
+}
+function autoRound() {
+  // the round being played today, else the one with the nearest upcoming day (day 2 of a two-day game counts)
+  const t = today(); let best = null, bd = null;
+  for (const r of rounds) { const d = r.dates.find(x => x >= t); if (d && (!bd || d < bd)) { bd = d; best = r } }
+  return best || rounds[rounds.length - 1] || null;
+}
+const fmtDay = d => new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+function renderRoundSelect() {
+  const sel = $('#round'), a = autoRound();
+  sel.innerHTML = `<option value="auto">Auto (${esc(a ? a.short : '–')})</option>` +
+    rounds.map(r => `<option value="${r.id}">${esc(r.short)} · ${r.dates.map(fmtDay).join(' & ')}</option>`).join('');
+  sel.value = rounds.some(r => r.id === S.round) ? S.round : 'auto';
+}
+function roundMatches() {
+  if (!round) return [];
+  const st = m => (m.matchSchedule || []).map(s => s.startDateTime).sort()[0] || '';
+  return round.ms.slice().sort((a, b) => st(a).localeCompare(st(b)) || short(a.teams[0].displayName).localeCompare(short(b.teams[0].displayName)));
+}
+
+/* ---------- streams ---------- */
+function vidOf(u) {
+  const m = String(u || '').match(/(?:[?&]v=|youtu\.be\/|\/live\/|\/embed\/|\/shorts\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+function dayNum(m) {
+  // the match day being played today; else the next day to come; else the last day played
+  const t = today();
+  const sch = (m.matchSchedule || []).map(s => ({ n: s.matchDay, d: melbDate(s.startDateTime) })).sort((a, b) => a.d.localeCompare(b.d));
+  if (!sch.length) return 1;
+  return (sch.find(s => s.d === t) || sch.find(s => s.d > t) || sch[sch.length - 1]).n;
+}
+function resolve(id) {
+  // Candidates are the streams for today's match day (streamOrderNumber = match day). Ones that really started
+  // recording come first, latest start first, so a restarted stream beats the dead original.
+  const x = M.get(id), dn = dayNum(x.m);
+  const ss = (x.streams || []).filter(s => vidOf(s.streamUrl));
+  let day = ss.filter(s => s.streamOrderNumber == dn);
+  if (!day.length && !ss.some(s => s.streamOrderNumber)) day = ss;
+  const seen = new Set();
+  x.cands = day.map((s, i) => ({ vid: vidOf(s.streamUrl), url: s.streamUrl, rec: s.recordingStartDateTime ? Date.parse(s.recordingStartDateTime) : 0, i }))
+    .filter(c => !seen.has(c.vid) && seen.add(c.vid))
+    .sort((a, b) => (b.rec - a.rec) || (a.i - b.i));
+  x.day = dn;
+  x.working = x.cands.filter(c => yt.get(c.vid) === 'ok' && !bad.has(c.vid));
+  x.pending = x.cands.some(c => !yt.has(c.vid) || yt.get(c.vid) === 'checking');
+  const want = S.cam[id];
+  x.pick = want && x.working.some(c => c.vid === want) ? want : (x.working[0] ? x.working[0].vid : null);
+  return x.pick;
+}
+async function checkVid(v) {
+  const s = yt.get(v);
+  if (s === 'ok' || s === 'checking') return;
+  yt.set(v, 'checking');
+  try {
+    const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v));
+    yt.set(v, r.ok ? 'ok' : 'dead');            // 404/401 = deleted or private
+  } catch { yt.set(v, 'ok'); }                    // lookup blocked: let the player decide (onError)
+}
+async function checkAll() {
+  const vids = new Set();
+  for (const x of M.values()) for (const s of x.streams || []) { const v = vidOf(s.streamUrl); if (v) vids.add(v) }
+  await Promise.all([...vids].map(checkVid));
+}
+
+/* ---------- polling ---------- */
+function matchEntry(m) {
+  let x = M.get(m.id);
+  if (!x) M.set(m.id, x = { m, sc: null, streams: [], cands: [], working: [], pick: null, prevW: null, wAt: 0, wText: '' });
+  x.m = m;
+  return x;
+}
+const status = x => (x.sc && x.sc.status) || x.m.status;
+
+async function pollList() {
+  try {
+    const d = await api(`scores/grades/${GRADE}/matches`);
+    allMatches = (d && d.matches) || [];
+    buildRounds();
+    const prev = round && round.id;
+    round = rounds.find(r => r.id === S.round) || autoRound();
+    for (const m of roundMatches()) matchEntry(m);
+    renderRoundSelect();
+    if (round && round.id !== prev) { await refreshStreams(true); }
+    lastUpd = Date.now();
+    setMsg('');
+  } catch (e) { setMsg('Match list failed: ' + e.message); }
+  render();
+}
+
+async function fetchMatch(x, withCard) {
+  const sc = await api(`scores/matches/${x.m.id}` + (withCard ? '?responseModifier=includeScorecard' : ''));
+  if (!sc) return;
+  x.streams = sc.matchStreams || [];
+  if (withCard) { x.sc = sc; wicketCheck(x); }
+}
+
+async function refreshStreams(all) {
+  // streams for every match in the round (live ones come with their scorecard)
+  const ms = roundMatches().map(m => M.get(m.id)).filter(Boolean);
+  for (const v of [...yt.keys()]) if (yt.get(v) === 'dead') yt.delete(v);  // recheck dead links: they may go public
+  await Promise.all(ms.map(x => fetchMatch(x, phase(status(x)) === 'live' || (all && phase(status(x)) === 'final')).catch(() => {})));
+  await checkAll();
+  render();
+}
+
+async function pollLive() {
+  const live = roundMatches().map(m => M.get(m.id)).filter(x => x && phase(status(x)) === 'live');
+  for (const x of live) {
+    try { await fetchMatch(x, true); } catch { }
+    await sleep(400);
+  }
+  if (live.length) { await checkAll(); lastUpd = Date.now(); render(); }
+}
+
+/* ---------- wickets ---------- */
+function totalW(sc) { return (sc.innings || []).reduce((a, i) => a + (i.numberOfWicketsFallen || 0), 0); }
+function dismissal(sc) {
+  const inns = (sc.innings || []).filter(i => (i.fallOfWickets || []).length).sort((a, b) => a.inningsOrder - b.inningsOrder).pop();
+  if (!inns) return '';
+  const f = inns.fallOfWickets.slice().sort((a, b) => a.order - b.order).pop();
+  const b = (inns.batting || []).filter(p => p.participantId === f.participantId).pop();
+  if (!b) return f.playerShortName || '';
+  const how = String(b.dismissalText || '').replace(/:\s*/g, ' ').trim();
+  return `${b.playerShortName} ${how ? how + ' ' : ''}${b.runsScored ?? ''}${b.ballsFaced != null ? ` (${b.ballsFaced})` : ''}`;
+}
+function wicketCheck(x) {
+  const w = totalW(x.sc);
+  if (x.prevW != null && w > x.prevW) flagWicket(x, dismissal(x.sc));
+  x.prevW = w;
+}
+function flagWicket(x, text) {
+  x.wAt = Date.now(); x.wText = text;
+  setTimeout(render, WKT_MS + 100);
+}
+const wktOn = x => x && Date.now() - x.wAt < WKT_MS;
+
+/* ---------- score text ---------- */
+function teamsOf(x) {
+  return ((x.sc && x.sc.teams) || x.m.teams || []).slice(0, 2);   // Play Cricket's own order
+}
+const innTxt = i => (i.numberOfWicketsFallen >= 10 ? `${i.runsScored}` : `${i.numberOfWicketsFallen}/${i.runsScored}`) + (i.isDeclared ? 'd' : '');
+function scoreInfo(x) {
+  // per team: score text, overs of the current innings, batting now
+  const ph = phase(status(x)), teams = teamsOf(x), out = [];
+  const inns = x.sc && (x.sc.innings || []).slice().sort((a, b) => a.inningsOrder - b.inningsOrder);
+  const cur = inns && inns.length ? inns[inns.length - 1] : null;
+  for (const t of teams) {
+    let txt = '', ov = '', bat = false;
+    if (inns && inns.length) {
+      const mine = inns.filter(i => i.battingTeamId === t.id);
+      txt = mine.map(innTxt).join(' & ');
+      if (cur && cur.battingTeamId === t.id && ph === 'live') { bat = true; ov = cur.oversBowled; }
+    } else {
+      const ms = ((x.m.matchSummary || {}).teams || []).find(s => s.id === t.id);
+      txt = ms && ms.scoreText ? ms.scoreText.replace(/(\d+)-(\d+)/g, '$1/$2') : '';
+      bat = ph === 'live' && !!t.isBatting;
+      if (bat && t.oversBowled) ov = t.oversBowled;
+    }
+    out.push({ name: short(t.displayName), ab: abbr(t.displayName), txt, ov, bat });
+  }
+  return { ph, teams: out, cur, inns };
+}
+function noteOf(x, si) {
+  if (wktOn(x)) return 'WICKET · ' + (x.wText || '');
+  if (si.ph === 'pre') {
+    const s = (x.m.matchSchedule || []).find(d => d.matchDay == dayNum(x.m)) || (x.m.matchSchedule || [])[0];
+    if (!s) return esc(x.m.status || '');
+    const dt = new Date(s.startDateTime), tm = dt.toLocaleTimeString('en-AU', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+    return (melbDate(dt) === today() ? '' : fmtDay(melbDate(dt)) + ' ') + tm + (x.m.matchSchedule.length > 1 ? ` · day ${s.matchDay}` : '');
+  }
+  if (si.ph === 'final') return String((x.sc && x.sc.matchSummary && x.sc.matchSummary.resultText) || (x.m.matchSummary && x.m.matchSummary.resultText) || x.m.status)
+    .replace(/\s+\d+(st|nd|rd|th)\s+XI\b/gi, '');
+  const parts = [], c = si.cur;
+  if (c) {
+    for (const b of (c.batting || []).filter(b => b.isOnStrike || b.isOnNonStrike).sort((a, b) => b.isOnStrike - a.isOnStrike))
+      parts.push(`${b.playerShortName} ${b.runsScored}${b.isOnStrike ? '*' : ''}`);
+    const bw = (c.bowling || []).find(b => b.isBowling);
+    if (bw) parts.push(`${bw.playerShortName} ${bw.wicketsTaken}/${bw.runsConceded}`);
+    if (/one day|t20|limited/i.test(x.m.matchType || '') && c.inningsOrder === 2 && si.inns.length > 1) {
+      const need = si.inns[0].runsScored + 1 - c.runsScored;
+      if (need > 0) parts.push(`need ${need}`);
+    }
+  }
+  return parts.join(' · ') || status(x);
+}
+
+/* ---------- wall ---------- */
+function wallIds() {
+  // matches with a working stream (or still being checked) + the scores tile, in the user's order
+  const ids = [];
+  for (const m of roundMatches()) { const x = M.get(m.id); resolve(m.id); if (x.pick) ids.push(m.id); }
+  ids.push('scores');
+  return orderIds(ids).filter(id => !S.hidden.includes(id));
+}
+function orderIds(ids) {
+  for (const id of ids) if (!S.order.includes(id)) { if (id === 'scores') S.order.push(id); else { const k = S.order.indexOf('scores'); k < 0 ? S.order.push(id) : S.order.splice(k, 0, id); } }
+  return ids.slice().sort((a, b) => S.order.indexOf(a) - S.order.indexOf(b));
+}
+const heroOf = ids => ids.includes(S.hero) ? S.hero : (ids.find(i => i !== 'scores') || ids[0]);
+
+function makeTile(id) {
+  const el = document.createElement('div');
+  el.className = 'tile' + (id === 'scores' ? ' scores' : '');
+  el.dataset.id = id;
+  el.innerHTML = id === 'scores'
+    ? `<div class="wrap"><div class="hd"><span>Live scores</span><span class="rn"></span></div><div class="list"></div></div>
+       <div class="tb"><button data-a="hero" title="Make hero">★</button><button data-a="hide" title="Hide">✕</button></div>`
+    : `<div class="yt"></div><div class="lab"></div><div class="wb"></div>
+       <div class="vc"><button data-a="back" title="Back 5 seconds">« 5s</button><button data-a="fwd" title="Forward 5 seconds">5s »</button><button data-a="live" class="live" title="Jump to live">● LIVE</button></div>
+       <div class="tb"><button data-a="hero" title="Make hero">★</button><button data-a="snd" title="Sound">🔊</button><button data-a="cam" title="Switch camera" hidden>Cam</button><button data-a="hide" title="Hide">✕</button></div>`;
+  stage.appendChild(el);
+  const t = { el, player: null, vid: null, ready: false };
+  tiles.set(id, t);
+  return t;
+}
+function setVideo(id, t, vid) {
+  if (t.vid === vid) return;
+  t.vid = vid;
+  if (!ytReady) return;
+  if (t.player && t.ready) { t.player.loadVideoById(vid); return; }
+  if (t.player) return;          // still loading: onReady picks up t.vid
+  const host = document.createElement('div');
+  t.el.querySelector('.yt').appendChild(host);
+  t.player = new YT.Player(host, {
+    videoId: vid, host: 'https://www.youtube.com',
+    playerVars: { autoplay: 1, mute: 1, playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: e => {
+        t.ready = true; e.target.mute();
+        const vd = e.target.getVideoData && e.target.getVideoData();
+        if (vd && vd.video_id && vd.video_id !== t.vid) e.target.loadVideoById(t.vid); else e.target.playVideo();
+        applySound();
+      },
+      onError: e => {
+        // 2/5/100/101/150: bad id, can't play, removed/private, embedding blocked -> try the next candidate
+        bad.add(t.vid); setMsg(`Stream ${t.vid} wouldn't play (YouTube error ${e.data}); trying the next one.`); render();
+      },
+    },
+  });
+}
+function dropTile(id) {
+  const t = tiles.get(id);
+  if (!t) return;
+  try { t.player && t.player.destroy(); } catch { }
+  t.el.remove(); tiles.delete(id);
+}
+
+function layout(ids) {
+  ids = ids.filter(id => tiles.has(id));     // a resize can fire before render() has made the tiles
+  const st = stage.style, n = ids.length;
+  for (const t of tiles.values()) { const e = t.el.style; e.gridArea = e.display = ''; }
+  $('#empty').hidden = n > 0;
+  if (!n) { st.gridTemplateColumns = st.gridTemplateRows = ''; return; }
+  const place = (id, r1, c1, r2, c2) => { tiles.get(id).el.style.gridArea = `${r1} / ${c1} / ${r2} / ${c2}` };
+  const fr = a => a.map(x => `minmax(0,${x}fr)`).join(' ');
+  const h = heroOf(ids), others = ids.filter(x => x !== h), k = others.length, hs = S.heroSize;
+  const one = () => { st.gridTemplateColumns = st.gridTemplateRows = 'minmax(0,1fr)'; place(h, 1, 1, 2, 2); others.forEach(id => tiles.get(id).el.style.display = 'none'); };
+  if (S.layout === 'solo' || !k) one();
+  else if (S.layout === 'grid') {
+    const W = stage.clientWidth, H = stage.clientHeight; let cols = 1, bs = 0;
+    for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), s = Math.min(W / c, (H / r) * 16 / 9); if (s > bs) { bs = s; cols = c } }
+    const rows = Math.ceil(n / cols);
+    st.gridTemplateColumns = fr(Array(cols).fill(1)); st.gridTemplateRows = fr(Array(rows).fill(1));
+    [h, ...others].forEach((id, i) => { const r = Math.floor(i / cols) + 1, c = i % cols + 1; place(id, r, c, r + 1, c + 1) });
+  }
+  else if (S.layout === 'side') {
+    const c = k > 8 ? 3 : k > 4 ? 2 : 1, r = Math.ceil(k / c);
+    st.gridTemplateColumns = fr([hs, ...Array(c).fill((100 - hs) / c)]); st.gridTemplateRows = fr(Array(r).fill(1));
+    place(h, 1, 1, r + 1, 2);
+    others.forEach((id, i) => { const rr = Math.floor(i / c) + 1, cc = i % c + 2; place(id, rr, cc, rr + 1, cc + 1) });
+  }
+  else if (S.layout === 'bottom') {
+    const r = k > 5 ? 2 : 1, c = Math.ceil(k / r);
+    st.gridTemplateRows = fr([hs, ...Array(r).fill((100 - hs) / r)]); st.gridTemplateColumns = fr(Array(c).fill(1));
+    place(h, 1, 1, 2, c + 1);
+    others.forEach((id, i) => { const rr = Math.floor(i / c) + 2, cc = i % c + 1; place(id, rr, cc, rr + 1, cc + 1) });
+  }
+  else { // 'L': hero top-left, the rest down the right and along the bottom
+    const g = Math.max(1, Math.ceil((k - 1) / 2)), tpl = fr([...Array(g).fill(hs / g), 100 - hs]);
+    st.gridTemplateColumns = st.gridTemplateRows = tpl;
+    place(h, 1, 1, g + 1, g + 1);
+    others.forEach((id, i) => {
+      if (i <= g) place(id, i + 1, g + 1, i + 2, g + 2);
+      else { const c = i - g; place(id, g + 1, c, g + 2, i === k - 1 ? g + 1 : c + 1) }   // last bottom tile fills any gap
+    });
+  }
+}
+
+function applySound() {
+  for (const [id, t] of tiles) {
+    if (!t.player || !t.ready) continue;
+    try { if (id === S.sound) { t.player.unMute(); t.player.setVolume(100); } else t.player.mute(); } catch { }
+  }
+}
+
+/* ---------- render ---------- */
+function render() {
+  const ids = wallIds(), hero = heroOf(ids);
+  if (S.follow) S.sound = hero === 'scores' ? null : hero;
+  for (const id of [...tiles.keys()]) if (!ids.includes(id)) dropTile(id);
+  for (const id of ids) {
+    const t = tiles.get(id) || makeTile(id);
+    if (id !== 'scores') setVideo(id, t, M.get(id).pick);
+  }
+  layout(ids);
+  for (const [id, t] of tiles) {
+    if (id === 'scores') { renderScores(t, hero); continue; }
+    const x = M.get(id), si = scoreInfo(x), [a, b] = si.teams;
+    const side = tm => `<span class="${tm.bat ? 'bat' : ''}"><span class="full">${esc(tm.name)}</span><span class="ab">${esc(tm.ab)}</span>${tm.txt ? ' ' + esc(tm.txt) : ''}</span>`;
+    t.el.querySelector('.lab').innerHTML = `<span class="dot ${si.ph}"></span>${S.sound === id ? '🔊 ' : ''}<span class="ttl">${side(a || {})} v ${side(b || {})}</span>`;
+    t.el.classList.toggle('wkt', wktOn(x));
+    t.el.querySelector('.wb').textContent = wktOn(x) ? 'Wicket · ' + (x.wText || '') : '';
+    t.el.querySelector('[data-a=hero]').classList.toggle('on', id === hero);
+    t.el.querySelector('[data-a=snd]').classList.toggle('on', id === S.sound);
+    const cb = t.el.querySelector('[data-a=cam]');
+    cb.hidden = x.working.length < 2;
+    if (!cb.hidden) cb.textContent = 'Cam ' + (x.cands.findIndex(c => c.vid === x.pick) + 1);
+  }
+  applySound();
+  renderPanel(ids, hero);
+  $('#title').innerHTML = esc(gradeName) + (round ? `<small>${esc(round.name)}</small>` : '');
+  document.querySelectorAll('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.l === S.layout));
+  $('#sizeGrp').style.display = ['grid', 'solo'].includes(S.layout) ? 'none' : '';
+  $('#heroSize').value = S.heroSize;
+  document.body.classList.toggle('nopanel', !S.panel);
+  document.body.classList.toggle('nolabels', !S.labels);
+  $('#optFollow').checked = S.follow; $('#optLabels').checked = S.labels;
+  $('#upd').textContent = lastUpd ? 'Updated ' + new Date(lastUpd).toLocaleTimeString('en-AU', { timeZone: TZ }) : '';
+  if (!ids.length) $('#empty').textContent = round ? 'Nothing to show: every stream and the scores tile is hidden.' : 'Loading…';
+  save();
+}
+
+function renderScores(t, hero) {
+  t.el.querySelector('.rn').textContent = round ? round.short : '';
+  t.el.querySelector('[data-a=hero]').classList.toggle('on', hero === 'scores');
+  t.el.querySelector('.list').innerHTML = roundMatches().map(m => {
+    const x = M.get(m.id), si = scoreInfo(x), [a, b] = si.teams;
+    const cls = ['sl', si.ph, wktOn(x) ? 'wkt' : '', m.id === hero ? 'hero' : ''].join(' ');
+    const team = t => `<span class="tm ${t.bat ? 'bat' : ''}">${esc(t.ab)}</span><span class="sc ${t.bat ? 'bat' : ''}">${esc(t.txt)}</span>` +
+      `<span class="ov">${t.ov !== '' && t.ov != null ? '(' + esc(t.ov) + ')' : ''}</span>`;
+    return `<div class="${cls}" data-id="${m.id}" title="${esc(a.name)} v ${esc(b.name)}">` +
+      `<span class="dot ${si.ph}"></span>${team(a)}<span class="v">v</span>${team(b)}<span class="note">${esc(noteOf(x, si))}</span></div>`;
+  }).join('');
+}
+
+function streamInfo(x) {
+  if (!x.cands.length) return x.streams.length ? `No stream for day ${x.day}` : 'No stream';
+  const parts = x.cands.map((c, i) => {
+    const s = bad.has(c.vid) ? 'dead' : yt.get(c.vid) === 'ok' ? 'ok' : yt.get(c.vid) === 'dead' ? 'dead' : '';
+    const lab = (x.cands.length > 1 ? 'Cam ' + (i + 1) : 'Stream') + (s === 'ok' ? ' ✓' : s === 'dead' ? ' ✗' : ' …');
+    return `<a class="${s}" href="${esc(c.url)}" target="_blank" rel="noopener" title="${s === 'dead' ? 'Unavailable' : 'Open on YouTube'}">${lab}</a>`;
+  }).join(' · ');
+  let sel = '';
+  if (x.working.length > 1) sel = `<select class="cam" data-id="${x.m.id}"><option value="">Auto</option>` +
+    x.cands.map((c, i) => x.working.includes(c) ? `<option value="${c.vid}" ${S.cam[x.m.id] === c.vid ? 'selected' : ''}>Cam ${i + 1}</option>` : '').join('') + '</select>';
+  return parts + sel;
+}
+
+function renderPanel(ids, hero) {
+  if (document.activeElement && document.activeElement.matches('#rows select')) return;  // don't close an open dropdown
+  $('#rinfo').textContent = round ? '· ' + round.dates.map(fmtDay).join(' & ') : '';
+  const all = orderIds(['scores', ...roundMatches().map(m => m.id)]);
+  $('#rows').innerHTML = all.map(id => {
+    const vis = !S.hidden.includes(id);
+    if (id === 'scores') return `<div class="row ${vis ? '' : 'off'}" draggable="true" data-id="scores"><span class="grip">⋮⋮</span>
+      <input type="checkbox" class="vis" ${vis ? 'checked' : ''} title="Show on the wall"><div class="txt"><div class="t">Live scores</div><div class="s">All ${roundMatches().length} matches, one line each</div></div>
+      <button class="hero ${hero === 'scores' ? 'on' : ''}" title="Make hero">★</button><span></span></div>`;
+    const x = M.get(id), si = scoreInfo(x), on = ids.includes(id), has = !!x.pick;
+    const st = si.ph === 'live' ? '<span class="dot live"></span> ' : '';
+    return `<div class="row ${vis ? '' : 'off'} ${has ? '' : 'nostream'} ${wktOn(x) ? 'wkt' : ''}" draggable="true" data-id="${id}"><span class="grip">⋮⋮</span>
+      <input type="checkbox" class="vis" ${vis ? 'checked' : ''} ${has ? '' : 'disabled'} title="Show on the wall">
+      <div class="txt"><div class="t">${st}${esc(si.teams[0].name)} v ${esc(si.teams[1].name)}</div><div class="s">${x.pending && !has ? 'Checking streams…' : streamInfo(x)}</div></div>
+      <button class="hero ${hero === id ? 'on' : ''}" ${on ? '' : 'disabled'} title="Make hero">★</button>
+      <button class="snd ${S.sound === id ? 'on' : ''}" ${on ? '' : 'disabled'} title="Sound on this one">🔊</button></div>`;
+  }).join('');
+}
+
+/* ---------- actions ---------- */
+function makeHero(id) { S.hero = id; if (S.follow) S.sound = id === 'scores' ? null : id; render(); }
+function toggleSound(id) { S.follow = false; S.sound = S.sound === id ? null : id; render(); }
+function hide(id) { if (!S.hidden.includes(id)) S.hidden.push(id); render(); }
+function cycleCam(id) {
+  const x = M.get(id); if (x.working.length < 2) return;
+  const i = x.working.findIndex(c => c.vid === x.pick);
+  S.cam[id] = x.working[(i + 1) % x.working.length].vid; render();
+}
+let gradeName = 'Grade Stream Wall';
+function setMsg(s) { const b = $('#banner'); if (s) { b.textContent = s; b.style.display = 'block'; clearTimeout(setMsg.t); setMsg.t = setTimeout(() => setMsg(''), 12e3); } else if (!fileWarn) b.style.display = 'none'; }
+const fileWarn = location.protocol === 'file:';
+
+stage.addEventListener('click', e => {
+  const b = e.target.closest('.tb button'), tile = e.target.closest('.tile');
+  if (b && tile) {
+    const id = tile.dataset.id, a = b.dataset.a;
+    if (a === 'hero') makeHero(id); else if (a === 'snd') toggleSound(id); else if (a === 'hide') hide(id); else if (a === 'cam') cycleCam(id);
+    return;
+  }
+  const vb = e.target.closest('.vc button');
+  if (vb && tile) {
+    const t = tiles.get(tile.dataset.id), p = t && t.ready && t.player, a = vb.dataset.a;
+    if (!p) return;
+    try {
+      const now = p.getCurrentTime();
+      if (a === 'back') p.seekTo(Math.max(0, now - 5), true);
+      else if (a === 'fwd') p.seekTo(Math.min(p.getDuration(), now + 5), true);
+      else if (a === 'live') p.seekTo(p.getDuration() + 60, true);   // past the end = the live edge
+      p.playVideo();
+    } catch { }
+    setTimeout(updateLive, 600);
+    return;
+  }
+  const line = e.target.closest('.sl');
+  if (line && tiles.has(line.dataset.id)) makeHero(line.dataset.id);
+});
+$('#rows').addEventListener('click', e => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.matches('.vis')) { S.hidden = S.hidden.filter(h => h !== id); if (!e.target.checked) S.hidden.push(id); render(); }
+  else if (e.target.closest('button.hero')) makeHero(id);
+  else if (e.target.closest('button.snd')) toggleSound(id);
+});
+$('#rows').addEventListener('change', e => {
+  if (!e.target.matches('select.cam')) return;
+  const id = e.target.dataset.id;
+  if (e.target.value) S.cam[id] = e.target.value; else delete S.cam[id];
+  e.target.blur(); render();
+});
+let dragId = null;
+$('#rows').addEventListener('dragstart', e => { const r = e.target.closest('.row'); dragId = r && r.dataset.id; e.dataTransfer.effectAllowed = 'move'; });
+$('#rows').addEventListener('dragover', e => {
+  const r = e.target.closest('.row'); if (!r || !dragId) return; e.preventDefault();
+  document.querySelectorAll('.row').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  const b = r.getBoundingClientRect(); r.classList.add(e.clientY < b.top + b.height / 2 ? 'drop-before' : 'drop-after');
+});
+$('#rows').addEventListener('drop', e => {
+  const r = e.target.closest('.row'); if (!r || !dragId) return; e.preventDefault();
+  const before = r.classList.contains('drop-before'), to = r.dataset.id;
+  if (to !== dragId) {
+    S.order = S.order.filter(x => x !== dragId);
+    S.order.splice(S.order.indexOf(to) + (before ? 0 : 1), 0, dragId);
+  }
+  dragId = null; render();
+});
+$('#rows').addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.row').forEach(x => x.classList.remove('drop-before', 'drop-after')); });
+$('#layouts').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.layout = b.dataset.l; render(); } });
+$('#heroSize').addEventListener('input', e => { S.heroSize = +e.target.value; layout(wallIds()); save(); });
+$('#bPanel').onclick = () => { S.panel = !S.panel; render(); };
+$('#bFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+$('#optFollow').onchange = e => { S.follow = e.target.checked; render(); };
+$('#optLabels').onchange = e => { S.labels = e.target.checked; render(); };
+$('#round').onchange = async e => {
+  S.round = e.target.value; round = rounds.find(r => r.id === S.round) || autoRound();
+  for (const m of roundMatches()) matchEntry(m);
+  render(); await refreshStreams(true);
+};
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'p' || e.key === 'P') $('#bPanel').click();
+  else if (e.key === 'f' || e.key === 'F') $('#bFull').click();
+  else if (/^[1-9]$/.test(e.key)) { const ids = wallIds(), id = ids[+e.key - 1]; if (id) makeHero(id); }
+});
+const hint = () => { $('#soundHint').hidden = !!(navigator.userActivation && navigator.userActivation.hasBeenActive); };
+document.addEventListener('pointerdown', () => setTimeout(() => { hint(); applySound(); }, 0));
+new ResizeObserver(() => layout(wallIds())).observe(stage);
+
+// LIVE button: shown only on live streams, red when at the live edge, grey when behind (click to catch up)
+function updateLive() {
+  for (const [id, t] of tiles) {
+    if (id === 'scores') continue;
+    const b = t.el.querySelector('.vc .live');
+    if (!t.ready) { b.hidden = true; continue; }
+    try {
+      const p = t.player, vd = p.getVideoData() || {}, live = vd.isLive !== false;
+      b.hidden = !live;
+      const behind = p.getDuration() - p.getCurrentTime();
+      b.classList.toggle('at', live && behind < 15);
+      b.title = live && behind >= 15 ? `${Math.round(behind)} s behind live - click to catch up` : 'At live';
+    } catch { b.hidden = true; }
+  }
+}
+setInterval(updateLive, 1500);
+
+/* ---------- start ---------- */
+window.onYouTubeIframeAPIReady = () => { ytReady = true; render(); };
+(function start() {
+  if (fileWarn) { const b = $('#banner'); b.textContent = 'YouTube won\'t play from a file opened off disk. Start it with "Start Grade Wall.bat" (or open it from GitHub Pages).'; b.style.display = 'block'; }
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+  hint();
+  api(`fixturesladders/grades/${GRADE}`).then(g => { if (g && g.name) { gradeName = g.name; document.title = g.name + ' · Stream Wall'; render(); } }).catch(() => { });
+  pollList().then(() => refreshStreams(true));
+  setInterval(pollList, LIST_MS);
+  setInterval(pollLive, LIVE_MS);
+  setInterval(() => refreshStreams(false), STREAMS_MS);
+})();
+
+// test hook: __gw.simWicket(matchId) flashes a wicket without waiting for one
+window.__gw = { M, S, tiles, simWicket(id, text) { const x = M.get(id || roundMatches()[0].id); flagWicket(x, text || 'Test Batter c Fielder b Bowler 42 (57)'); render(); } };
+</script>
+</body>
+</html>
