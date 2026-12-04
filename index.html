@@ -136,7 +136,8 @@ body.nolabels .tile .lab { display: none; }
 
 /* live scores tile */
 .tile.scores { background: rgba(8,10,16,.93); border: 1px solid var(--line); }
-.scores .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: clamp(10px, min(calc(54cqh / var(--rows, 10.5)), 2.9cqw), 30px); padding: .4em .3em; }
+/* the header has its own size; the list's font-size is set by fitScores() to fill the tile */
+.scores .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; font-size: clamp(11px, 2.4cqw, 18px); padding: .4em .3em; }
 .scores .gh {
   grid-column: 1 / -1; padding: .35em .5em 0; font: 800 .72em "Barlow Condensed", sans-serif; text-transform: uppercase;
   letter-spacing: .08em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -145,10 +146,14 @@ body.nolabels .tile .lab { display: none; }
 .scores .hd { font: 800 1em "Barlow Condensed", sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 .5em .3em; display: flex; justify-content: space-between; }
 /* one shared column grid for every line (subgrid), so teams, scores and overs line up down the tile:
    dot | team | score | overs | v | team | score | overs | note */
+/* .cols holds 1-4 side-by-side lists; fitScores() picks the count and sets .cols font-size */
+.scores .cols { flex: 1; min-height: 0; display: flex; gap: 1.2em; }
+.scores .cols.measure { flex: none; width: max-content; }
 .scores .list {
-  flex: 1; min-height: 0; display: grid; align-content: space-evenly; column-gap: .55em;
+  flex: 1 1 0; min-width: 0; min-height: 0; display: grid; align-content: space-evenly; column-gap: .55em;
   grid-template-columns: .9em auto auto auto 1em auto auto auto minmax(0,1fr);
 }
+.scores .cols.measure .list { flex: none; align-content: start; }
 .sl {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline;
   padding: .18em .5em; border-radius: .3em; white-space: nowrap; cursor: pointer; font: 600 1em "Barlow Condensed", sans-serif;
@@ -168,10 +173,9 @@ body.nolabels .tile .lab { display: none; }
 .sl.wkt { background: rgba(255,59,74,.32); animation: lpulse 1s ease-in-out 4; }
 .sl.wkt .note { color: #fff; font-weight: 800; }
 @keyframes lpulse { 50% { background: rgba(255,59,74,.12); } }
-@container (max-width: 360px) {
-  .sl .note { display: none; }
-  .sl.wkt .note { display: block; grid-column: 2 / -1; padding-left: 0; }
-}
+/* stacked: the note goes on a second row under the scores */
+.scores .cols.stack .sl .note { grid-column: 2 / -1; grid-row: 2; padding-left: 0; font-size: .7em; min-width: 0; }
+.scores .cols.nonote .sl .note { display: none; }
 
 /* video controls: -5 s, +5 s, back to live */
 .tile .vc {
@@ -212,7 +216,7 @@ body.nolabels .tile .lab { display: none; }
     <h3>Grades &amp; clubs</h3>
     <div id="glist"></div>
     <form id="gForm" class="gadd">
-      <input id="gIn" placeholder="Paste a grade or club link" title="One or more play.cricket.com.au/grade/… or /club/… links (or ids), separated by spaces or commas. A club lets you pick its teams.">
+      <input id="gIn" placeholder="Paste a grade, club or match link" title="One or more play.cricket.com.au grade, club, team or match links (or ids), separated by spaces or commas. A club lets you pick its teams.">
       <button type="submit" value="add" title="Add to what's on the wall">Add</button>
       <button type="submit" value="replace" title="Replace everything on the wall with this">Replace</button>
     </form>
@@ -237,13 +241,13 @@ body.nolabels .tile .lab { display: none; }
 const API = 'https://grassrootsapiproxy.cricket.com.au/';
 const DEFAULT_GRADE = '4c2a9a88-0155-411d-9d8f-8370eb0d1d4c';   // VPC Kookaburra Men's Premier Firsts
 // Sources on the wall ("keys"): a grade id, or 'c:<clubId>' (that club's senior teams, worked out each season),
-// or 'c:<clubId>:<teamId>.<teamId>' (those teams only; team ids are per season).
+// or 'c:<clubId>:<teamId>.<teamId>' (those teams only; team ids are per season), or 'm:<matchId>' (one match).
 const DEFAULTS = [DEFAULT_GRADE,
   '2ac3302e-ade0-4e77-9e5b-d2a194a47035',          // MPCA 3 District 1sts
   'c:5fe5d8a7-86d8-eb11-a7ad-2818780da0cc'];       // Tyabb Cricket Club, senior teams
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const U = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const KEY_RE = new RegExp(`^(${U}|c:${U}(:${U}(\\.${U})*)?)$`, 'i');
+const KEY_RE = new RegExp(`^(${U}|m:${U}|c:${U}(:${U}(\\.${U})*)?)$`, 'i');
 // junior teams (not ticked by default when picking a club's teams)
 const JUNIOR_RE = /\bu\s?-?\d{1,2}s?\b|under|junior|jnr|jack peacock|stage \d|girls|boys|youth|milo|blast|kanga/i;
 const TZ = 'Australia/Melbourne';
@@ -279,7 +283,8 @@ function syncUrl() {
 }
 function parseKey(k) {
   const [a, b, c] = k.split(':');
-  return a === 'c' ? { kind: 'club', id: b, teams: c ? c.split('.') : null } : { kind: 'grade', id: k, teams: null };
+  return a === 'c' ? { kind: 'club', id: b, teams: c ? c.split('.') : null }
+    : a === 'm' ? { kind: 'match', id: b, teams: null } : { kind: 'grade', id: k, teams: null };
 }
 
 const G = new Map();          // key -> {key, kind, id, teams, name, all (club teams), parts: [{label, rounds}], round, err}
@@ -467,6 +472,14 @@ async function loadGrade(key) {
       if (!g.name) { const info = await api(`fixturesladders/grades/${g.id}`); g.name = (info && info.name) || g.id; }
       const d = await api(`scores/grades/${g.id}/matches`);
       g.parts = [{ label: g.name, rounds: buildRounds((d && d.matches) || []) }];
+    } else if (g.kind === 'match') {
+      // one match: scores/matches/{id} has the same shape as the grade list (round, grade, schedule, teams, summary)
+      const m = await api(`scores/matches/${g.id}`);
+      if (!m || !m.id || (m.teams || []).length < 2) throw new Error('match not found');
+      g.grade = (m.grade && m.grade.name) || ''; g.gradeId = m.grade && m.grade.id;
+      g.name = `${short(m.teams[0].displayName)} v ${short(m.teams[1].displayName)}`;
+      const mm = { ...m, _grade: g.grade, round: m.round || { id: 'm-' + m.id, name: g.grade || 'Match', shortName: 'Match' } };
+      g.parts = [{ label: g.name, rounds: buildRounds([mm]) }];
     } else {
       if (!g.all) g.all = await clubTeams(g.id);
       if (!g.name) g.name = await clubName(g.all);
@@ -615,7 +628,7 @@ function makeTile(id) {
   el.className = 'tile' + (id === 'scores' ? ' scores' : '');
   el.dataset.id = id;
   el.innerHTML = id === 'scores'
-    ? `<div class="wrap"><div class="hd"><span>Live scores</span><span class="rn"></span></div><div class="list"></div></div>
+    ? `<div class="wrap"><div class="hd"><span>Live scores</span><span class="rn"></span></div><div class="cols"></div></div>
        <div class="tb"><button data-a="hero" title="Make hero">★</button><button data-a="hide" title="Hide">✕</button></div>`
     : `<div class="yt"></div><div class="lab"></div><div class="wb"></div>
        <div class="vc"><button data-a="back" title="Back 5 seconds">« 5s</button><button data-a="fwd" title="Forward 5 seconds">5s »</button><button data-a="live" class="live" title="Jump to live">● LIVE</button></div>
@@ -623,6 +636,7 @@ function makeTile(id) {
   stage.appendChild(el);
   const t = { el, player: null, vid: null, ready: false };
   tiles.set(id, t);
+  if (id === 'scores') scoresRO.observe(el);
   return t;
 }
 function setVideo(id, t, vid) {
@@ -753,19 +767,60 @@ function renderScores(t, hero) {
   const multi = S.grades.length > 1;
   t.el.querySelector('.rn').textContent = multi ? (S.date === 'auto' ? '' : fmtDay(S.date)) : (gr[0] ? gr[0].g.round.short : '');
   t.el.querySelector('[data-a=hero]').classList.toggle('on', hero === 'scores');
-  // size the text to the number of lines (grade headings count a bit less than a line)
-  const n = gr.reduce((a, x) => a + x.ms.length, 0) + (multi ? gr.length * .8 : 0) + 1.5;
-  t.el.querySelector('.wrap').style.setProperty('--rows', Math.max(n, 6));
-  t.el.querySelector('.list').innerHTML = gr.map(({ g, ms }) => (multi
-    ? `<div class="gh">${esc(g.name)} <span>${esc(g.round.short)}</span></div>` : '') + ms.map(m => {
+  // one entry per score line, with its grade heading (repeated at the top of a column that starts mid-grade)
+  t.el._sc = gr.flatMap(({ g, ms }) => ms.map((m, i) => {
+    const gh = multi ? `<div class="gh">${esc(g.kind === 'match' ? g.grade || g.name : g.name)} <span>${esc(g.round.short)}</span></div>` : '';
     const gt = g.kind === 'club' && m._grade ? `<span class="gt">${esc(m._grade)}</span>` : '';   // a club's lines span grades
     const x = M.get(m.id), si = scoreInfo(x), [a, b] = si.teams;
     const cls = ['sl', si.ph, wktOn(x) ? 'wkt' : '', m.id === hero ? 'hero' : ''].join(' ');
     const team = t => `<span class="tm ${t.bat ? 'bat' : ''}">${esc(t.ab)}</span><span class="sc ${t.bat ? 'bat' : ''}">${esc(t.txt)}</span>` +
       `<span class="ov">${t.ov !== '' && t.ov != null ? '(' + esc(t.ov) + ')' : ''}</span>`;
-    return `<div class="${cls}" data-id="${m.id}" title="${esc(a.name)} v ${esc(b.name)}">` +
-      `<span class="dot ${si.ph}"></span>${team(a)}<span class="v">v</span>${team(b)}<span class="note">${wktOn(x) ? '' : gt}${esc(noteOf(x, si))}</span></div>`;
-  }).join('')).join('');
+    return { gh, first: i === 0, html: `<div class="${cls}" data-id="${m.id}" title="${esc(a.name)} v ${esc(b.name)}">` +
+      `<span class="dot ${si.ph}"></span>${team(a)}<span class="v">v</span>${team(b)}<span class="note">${wktOn(x) ? '' : gt}${esc(noteOf(x, si))}</span></div>` };
+  }));
+  fitScores(t.el);
+}
+
+function buildCols(el, K) {
+  // split the lines into K columns (each its own aligned grid), as evenly as possible
+  const rows = el._sc, per = Math.ceil(rows.length / K), out = [];
+  for (let k = 0; k < K; k++) {
+    const part = rows.slice(k * per, (k + 1) * per);
+    if (part.length) out.push('<div class="list">' + part.map((r, i) => (r.first || i === 0 ? r.gh : '') + r.html).join('') + '</div>');
+  }
+  el.querySelector('.cols').innerHTML = out.join('');
+}
+function fitScores(el) {
+  // Scale the lines to fill the tile, whatever its shape. At a 20 px base, measure 1-4 columns, each either one row
+  // per match (note on the right) or stacked (note on a second row under the scores, for tall narrow tiles), and keep
+  // the arrangement that allows the biggest text. Lines don't wrap, so height doesn't depend on width.
+  const box = el.querySelector('.cols'), hd = el.querySelector('.hd'), wrap = el.querySelector('.wrap');
+  if (!box) return;
+  if (!el._sc || !el._sc.length) { box.innerHTML = ''; return; }
+  const cs = getComputedStyle(wrap);
+  const W = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const H = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - hd.offsetHeight;
+  if (W <= 0 || H <= 0) { buildCols(el, 1); return; }
+  const B = 20, maxK = Math.min(4, el._sc.length);
+  box.style.fontSize = B + 'px'; box.classList.add('measure');
+  let best = null;
+  for (let K = 1; K <= maxK; K++) {
+    buildCols(el, K);
+    for (const stack of [false, true]) {
+      box.classList.toggle('stack', stack);
+      const h = box.scrollHeight;
+      if (stack) box.classList.add('nonote');          // a stacked note just gets cut short, so leave it out of the width
+      const w = box.scrollWidth;
+      box.classList.remove('nonote');
+      const s = Math.min(W / w, H / h);
+      const score = s / (1 + .08 * (K - 1) + (stack ? .08 : 0));   // simpler layouts win near-ties
+      if (!best || score > best.score) best = { K, stack, s, score };
+    }
+  }
+  if (best.K !== maxK) buildCols(el, best.K);
+  box.classList.toggle('stack', best.stack);
+  box.classList.remove('measure');
+  box.style.fontSize = Math.max(6, Math.floor(B * best.s * .96)) + 'px';
 }
 
 const slug = s => String(s || 'club').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -775,6 +830,13 @@ function renderGrades() {
     const teams = club && g.all ? chosenTeams(g) : null;
     const tTxt = teams ? `${teams.length} team${teams.length === 1 ? '' : 's'}${g.teams ? '' : ' (seniors)'} · ` : '';
     const tTip = teams ? ` title="${esc(teams.map(t => `${t.name} · ${t.grade}`).join('\n'))}"` : '';
+    if (g.kind === 'match') {   // one match: name = teams, sub = grade · round
+      const gurl = g.gradeId ? `https://play.cricket.com.au/grade/${g.gradeId}?tab=matches` : '';
+      return `<div class="g" data-id="${key}"><div class="txt"><div class="t" title="${esc(g.name || key)}">${esc(g.name || 'Loading…')}</div>` +
+        `<div class="s">${g.err ? `<span class="err">${esc(g.err)}</span>` : `Match · ${esc(g.grade || '')}${g.round ? ' · ' + esc(g.round.name) : ''}`}</div></div><span></span>` +
+        (gurl ? `<a href="${gurl}" target="_blank" rel="noopener" title="Open its grade on Play Cricket">↗</a>` : '<span></span>') +
+        `<button class="rm" title="Remove" ${S.grades.length > 1 ? '' : 'disabled'}>✕</button></div>`;
+    }
     const url = club ? `https://play.cricket.com.au/club/${slug(g.name)}/${g.id}?tab=info` : `https://play.cricket.com.au/grade/${g.id}?tab=matches`;
     return `<div class="g" data-id="${key}"><div class="txt"><div class="t" title="${esc(g.name || key)}">${esc(g.name || 'Loading…')}</div>` +
       `<div class="s"${tTip}>${g.err ? `<span class="err">${esc(g.err)}</span>` : (tTxt + (g.round ? `${esc(g.round.name)} · ${g.round.ms.length} matches` : g.parts ? 'No round on this date' : ''))}</div></div>` +
@@ -801,7 +863,7 @@ function streamInfo(x) {
 function renderPanel(ids, hero) {
   if (document.activeElement && document.activeElement.matches('#rows select')) return;  // don't close an open dropdown
   const gr = groups(), multi = S.grades.length > 1, gOf = new Map();
-  for (const { g, ms } of gr) for (const m of ms) gOf.set(m.id, g.kind === 'club' && m._grade ? `${g.name} · ${m._grade}` : g.name);
+  for (const { g, ms } of gr) for (const m of ms) gOf.set(m.id, g.kind === 'club' && m._grade ? `${g.name} · ${m._grade}` : g.kind === 'match' ? g.grade || 'Single match' : g.name);
   const ds = [...new Set(gr.flatMap(x => x.g.round.dates))].sort();
   $('#rinfo').textContent = ds.length ? '· ' + ds.map(fmtDay).join(' & ') : '';
   const all = orderIds(['scores', ...roundMatches().map(m => m.id)]);
@@ -908,7 +970,8 @@ function parseInput(s) {
   for (const tok of s.split(/[\s,]+/).filter(Boolean)) {
     const ids = tok.match(UUID_RE); if (!ids) continue;
     const id = ids[ids.length - 1].toLowerCase(); if (seen.has(id)) continue; seen.add(id);
-    out.push({ id, kind: /\/club\//i.test(tok) ? 'club' : /\/teams?\//i.test(tok) ? 'team' : /\/grade\//i.test(tok) ? 'grade' : '?' });
+    out.push({ id, kind: /\/club\//i.test(tok) ? 'club' : /\/teams?\//i.test(tok) ? 'team' : /\/grade\//i.test(tok) ? 'grade'
+      : /\/match(es)?\//i.test(tok) ? 'match' : '?' });
   }
   return out;
 }
@@ -930,7 +993,7 @@ $('#gForm').onsubmit = async e => {
   e.preventDefault();
   const mode = (e.submitter && e.submitter.value) || 'add';
   const items = parseInput($('#gIn').value);
-  if (!items.length) return gMsg('No id found. Paste a link like play.cricket.com.au/grade/<id> or /club/<name>/<id>', true);
+  if (!items.length) return gMsg('No id found. Paste a Play Cricket grade, club or match link.', true);
   gMsg('Loading…');
   const keys = [], clubs = [], failed = [];
   for (const it of items) {
@@ -945,12 +1008,21 @@ $('#gForm').onsubmit = async e => {
         if (all) { clubs.push({ id: it.id, all, name: await clubName(all), sel: all.filter(t => t.senior).map(t => t.id) }); continue; }
         if (it.kind === 'club') throw 0;
       }
-      // a team link: open its club's picker with just that team ticked
-      const info = await api(`fixturesladders/teams/${it.id}`), org = info && info.owningOrganisation;
-      if (!org) throw 0;
-      const c = clubs.find(c => c.id === org.id);
-      if (c) { if (!c.picked) { c.sel = []; c.picked = 1; } c.sel.push(it.id); }
-      else clubs.push({ id: org.id, all: await clubTeams(org.id), name: org.name, sel: [it.id], picked: 1 });
+      if (it.kind === 'team' || it.kind === '?') {
+        // a team link: open its club's picker with just that team ticked
+        const info = await api(`fixturesladders/teams/${it.id}`).catch(() => null), org = info && info.owningOrganisation;
+        if (org) {
+          const c = clubs.find(c => c.id === org.id);
+          if (c) { if (!c.picked) { c.sel = []; c.picked = 1; } c.sel.push(it.id); }
+          else clubs.push({ id: org.id, all: await clubTeams(org.id), name: org.name, sel: [it.id], picked: 1 });
+          continue;
+        }
+        if (it.kind === 'team') throw 0;
+      }
+      // a single match
+      const m = await api(`scores/matches/${it.id}`);
+      if (!m || !m.id) throw 0;
+      keys.push('m:' + it.id);
     } catch { failed.push(it.id); }
   }
   const bad = failed.length ? `Couldn't find ${failed.length} link${failed.length > 1 ? 's' : ''} (check it).` : '';
@@ -1030,6 +1102,9 @@ document.addEventListener('keydown', e => {
 const hint = () => { $('#soundHint').hidden = !!(navigator.userActivation && navigator.userActivation.hasBeenActive); };
 document.addEventListener('pointerdown', () => setTimeout(() => { hint(); applySound(); }, 0));
 new ResizeObserver(() => layout(wallIds())).observe(stage);
+// refit the scores text whenever its tile changes size (layout, hero slider, window, panel)
+const scoresRO = new ResizeObserver(es => { for (const e of es) fitScores(e.target); });
+if (document.fonts) document.fonts.ready.then(() => { const t = tiles.get('scores'); if (t) fitScores(t.el); });
 
 // LIVE button: shown only on live streams, red when at the live edge, grey when behind (click to catch up)
 function updateLive() {
